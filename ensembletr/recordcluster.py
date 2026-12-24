@@ -443,9 +443,16 @@ class ClusterGraph:
         # Sorted by the number of nodes in each
         sorted_ccs = sorted(nx.algorithms.components.connected_components(self.graph), \
                     key=len, reverse=True)
-        self.connected_comps = [ConnectedComponent(CC_PREFIX+str(i), \
-                                        self.graph.subgraph(sorted_ccs[i]).copy()) \
-                                    for i in range(len(sorted_ccs))]
+        # Each component is a set, and the subgraph networkx makes from a small set lists its nodes in the set's
+        # order, which changes from run to run, so build each component's graph in the order of the whole graph
+        node_order = {node: i for i, node in enumerate(self.graph.nodes())}
+        self.connected_comps = []
+        for i, cc in enumerate(sorted_ccs):
+            cc_nodes = sorted(cc, key=node_order.get)
+            subgraph = nx.Graph()
+            subgraph.add_nodes_from(cc_nodes)
+            subgraph.add_edges_from(self.graph.edges(cc_nodes))
+            self.connected_comps.append(ConnectedComponent(CC_PREFIX+str(i), subgraph))
 
     def BuildGraph(self):
         r"""
@@ -764,7 +771,9 @@ class RecordResolver:
             else:
                 # TODO. For now just return a random allele if we don't have hipstr
                 pre_allele_list.append(list(resolved_prealleles.values())[0])
-        pre_allele_list = list(set(pre_allele_list))
+        # drop repeated PreAllele objects, keeping their first occurrence (a set ordered them by memory address, so the
+        # alleles of a genotype came out in a different order from run to run)
+        pre_allele_list = list(dict.fromkeys(pre_allele_list))
 
         if len(pre_allele_list) == 1:
             return [pre_allele_list[0], pre_allele_list[0]]
