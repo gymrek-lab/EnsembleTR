@@ -80,20 +80,22 @@ class Readers:
             if len(self.samples) == 0:
                 self.samples = vcffile.samples
             else:
-                # setting sample list to overlap of sample lists
-                self.samples = list(set(self.samples).intersection(set(vcffile.samples)))
+                # setting sample list to overlap of sample lists, in the first file's order (a set's order would
+                # change from run to run)
+                self.samples = [sample for sample in self.samples if sample in vcffile.samples]
         # Second pass, only load the shared samples
         for invcf in vcfpaths:
             vcffile = cyvcf2.VCF(invcf, samples = self.samples)
             hm = trh.TRRecordHarmonizer(vcffile)
             self.vcfwrappers.append(VCFWrapper(vcffile, hm.vcftype))
-        # Get chroms and check if valid
+        # Get chroms and check if valid. The readers are merged record by record in this chromosome order, so it must
+        # be the order the files are sorted in: the header order of the first file, followed by any contigs only later
+        # files list. (A set union put the chromosomes in a different random order in every run, and whenever that
+        # order disagreed with the files', the readers fell out of step and records of the same locus from different
+        # callers were output separately.)
         self.chroms = []
         for wrapp in self.vcfwrappers:
-            if len(self.chroms) == 0:
-                self.chroms = utils.GetContigs(wrapp.vcfreader)
-            else:
-                self.chroms = list(set(self.chroms) | set(utils.GetContigs(wrapp.vcfreader)))
+            self.chroms += [chrom for chrom in utils.GetContigs(wrapp.vcfreader) if chrom not in self.chroms]
 
         # Load current records
         self.current_tr_records = []
