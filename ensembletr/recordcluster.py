@@ -55,9 +55,15 @@ class RecordObj:
         """
         al_idx = set()
         for call in self.hm_record.vcfrecord.genotypes:
-            if call[0] != -1 and len(call) == 3:
+            if call[0] == -1:
+                continue
+            # cyvcf2 represents a hemizygous call (e.g. male chrX/chrY outside the PAR) as
+            # [allele, phased] (length 2) instead of the diploid [allele1, allele2, phased] (length 3).
+            if len(call) == 3:
                 al_idx.add(call[0])
                 al_idx.add(call[1])
+            elif len(call) == 2:
+                al_idx.add(call[0])
         return al_idx
 
     def GetROSampleCall(self, sample):
@@ -99,7 +105,9 @@ class RecordObj:
             sampdata = "."
         else:
             call_ncopy_list = []
-            for idx in samp_call[0:2]:
+            # hemizygous call ([allele, phased], length 2) -> treat as homozygous for the single called allele
+            call_al_idxs = samp_call[0:2] if len(samp_call) == 3 else [samp_call[0]] * 2
+            for idx in call_al_idxs:
                 if idx == 0:
                     call_ncopy_list.append(str(round(self.hm_record.ref_allele_length,2)))
                 else:
@@ -669,10 +677,14 @@ class RecordResolver:
                 # check for no calls
                 if samp_call[method][0] == -1:
                         continue  # no call
-                # Get the IDs of supported connected components
+                # Get the IDs of supported connected components. A hemizygous call (e.g. male chrX/chrY
+                # outside the PAR) has only 1 allele index instead of 2 (samp_call[method] is [allele, phased]
+                # rather than [allele1, allele2, phased]); treat it as homozygous for the single called allele,
+                # matching how the rest of this module already handles homozygous diploid calls.
+                al_idxs = samp_call[method][0:2] if len(samp_call[method]) == 3 else [samp_call[method][0]] * 2
                 ccids = []
-                for i in [0, 1]:
-                        node = self.rc_graph.GetNodeObject(method, samp_call[method][i])
+                for al_idx in al_idxs:
+                        node = self.rc_graph.GetNodeObject(method, al_idx)
                         ccid = self.rc_graph.GetSubgraphIndexForNode(node)
                         ccids.append(ccid)
                         allele_size_support[node.allele_size] = allele_size_support.get(node.allele_size, 0) + 1
@@ -795,7 +807,9 @@ class RecordResolver:
 
         call = samp_call[trh.VcfTypes.hipstr]
         added_alleles = 0
-        for al_idx in call[0:2]:
+        # hemizygous call ([allele, phased], length 2) -> treat as homozygous for the single called allele
+        call_al_idxs = call[0:2] if len(call) == 3 else [call[0]] * 2
+        for al_idx in call_al_idxs:
             if al_idx in resolved_prealleles:  # If call was actually made by HipSTR
                 pre_allele_list.append(resolved_prealleles[al_idx])
                 added_alleles += 1
